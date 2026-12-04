@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nexora-studio"
+version = "1.0.0"
+description = "Desktop proxy diagnostics and website QA workbench"
+requires-python = ">=3.10"
+dependencies = [
+    "PySide6>=6.6,<7",
+    "aiohttp>=3.9,<4",
+    "aiohttp-socks>=0.8,<1",
+    "playwright>=1.40,<2",
+    "psutil>=5.9,<8",
+    "keyring>=24,<27",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "pyinstaller>=6.6"]
+
+[tool.setuptools.packages.find]
+include = ["nexora*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q"
