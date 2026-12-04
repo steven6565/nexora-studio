@@ -212,7 +212,7 @@ nexora/
   ui_*.py                   theme, widgets, pages, main window
   worker.py                 asyncio ↔ Qt thread bridge
 packaging/                  PyInstaller spec, Inno Setup, icon generator
-tests/                      52 pytest cases
+tests/                      53 pytest cases
 ```
 
 ---
@@ -228,7 +228,7 @@ de-duplication, SQLite lifecycle and status aggregation, credential redaction
 and keyring fallback, settings clamping, QA host authorisation, blocked-host
 handling, and network failure/progress/stop paths of the checker.
 
-Current status of this source snapshot: the 52 core tests were executed and pass
+Current status of this source snapshot: the 53 core tests were executed and pass
 on Linux. The Qt interface and the Windows packaging path must be built and
 smoke-tested on a Windows 10/11 machine; `build.bat` and the CI workflow both run
 the suite before packaging and fail the build if anything regresses.

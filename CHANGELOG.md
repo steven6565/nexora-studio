@@ -23,5 +23,5 @@ All notable changes are documented here. Versions follow [SemVer](https://semver
   dump.
 - Windows packaging: PyInstaller onedir build, Inno Setup installer, portable
   ZIP, icon generation, batch scripts and a GitHub Actions release workflow.
-- 52 automated tests covering parsing, storage, credential redaction, config,
+- 53 automated tests covering parsing, storage, credential redaction, config,
   QA authorisation and network failure handling.

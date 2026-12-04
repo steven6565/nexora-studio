@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04
 **Command:** `python -m pytest -q`
-**Result:** `52 passed`
+**Result:** `53 passed`
 
 ## Environment used for this run
 
@@ -20,7 +20,7 @@
 | Area | Tests | Result |
 |---|---|---|
 | Proxy parsing: HTTP/HTTPS/SOCKS, auth, NST, IPv6, CSV, JSON, validation, de-duplication, export redaction | 22 | pass |
-| SQLite: insert/de-dupe, status aggregation, latest-check selection, cascade delete, QA runs, allow-list, no plaintext passwords | 8 | pass |
+| SQLite: insert/de-dupe, status aggregation, latest-check selection, cascade delete, QA runs, crash recovery, allow-list, no plaintext passwords | 9 | pass |
 | Credential redaction, keyring fallback, JSON log formatting | 5 | pass |
 | Settings clamping, persistence, corrupt-file fallback | 4 | pass |
 | QA host parsing, URL normalisation, allow-list enforcement, blocked host without browser | 5 | pass |

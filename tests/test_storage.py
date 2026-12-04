@@ -99,3 +99,13 @@ def test_allowed_sites(db):
     assert len(db.allowed_sites()) == 1
     db.remove_allowed_site("example.com")
     assert not db.is_allowed("example.com")
+
+
+def test_interrupted_runs_are_recovered(db):
+    run_id = db.start_qa_run("https://example.com")
+    assert db.recover_interrupted_runs() == 1
+    run = db.list_qa_runs()[0]
+    assert run.id == run_id and run.status == "error" and run.ok is False
+    assert "interrupted" in run.error
+    assert db.recover_interrupted_runs() == 0
+    assert db.qa_counts() == (0, 1)

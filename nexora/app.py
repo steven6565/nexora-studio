@@ -95,6 +95,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         db = Database(paths.database_path())
+        recovered = db.recover_interrupted_runs()
+        if recovered:
+            log.warning("recovered interrupted QA runs", extra={"count": recovered})
     except Exception as exc:
         QMessageBox.critical(None, APP_NAME, f"Could not open the local database:\n{exc}")
         return 2

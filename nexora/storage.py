@@ -336,9 +336,21 @@ class Database:
         with self._lock:
             row = self._conn.execute(
                 "SELECT SUM(CASE WHEN status='passed' THEN 1 ELSE 0 END),"
-                " SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) FROM qa_runs"
+                " SUM(CASE WHEN status IN ('failed','error','cancelled') THEN 1 ELSE 0 END)"
+                " FROM qa_runs"
             ).fetchone()
         return int(row[0] or 0), int(row[1] or 0)
+
+    def recover_interrupted_runs(self) -> int:
+        """Mark runs left in 'running' state by a crash as failed."""
+        with self._lock:
+            cur = self._conn.execute(
+                "UPDATE qa_runs SET status='error', ok=0, finished_at=?,"
+                " error='interrupted by an application exit' WHERE status='running'",
+                (utc_now(),),
+            )
+            self._conn.commit()
+            return cur.rowcount
 
     # -------------------------------------------------------------- allow-list
     def add_allowed_site(self, host: str, label: str = "") -> None:
