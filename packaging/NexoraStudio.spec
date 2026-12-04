@@ -6,7 +6,9 @@ from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files
 
-ROOT = Path(SPECPATH).parent.parent
+ROOT = Path(SPECPATH).resolve()
+if ROOT.name.lower() == "packaging":
+    ROOT = ROOT.parent
 ASSETS = ROOT / "assets"
 ICON = ASSETS / "nexora.ico"
 
