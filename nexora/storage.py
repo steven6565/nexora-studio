@@ -241,19 +241,42 @@ class Database:
     @staticmethod
     def _to_proxy_row(row: sqlite3.Row) -> ProxyRow:
         keys = row.keys()
+
+        def text(name: str) -> str:
+            # SQLite can hand back NULL even when the schema has a default;
+            # normalize once here so the UI never calls len(None).
+            if name not in keys:
+                return ""
+            value = row[name]
+            return value if isinstance(value, str) else ("" if value is None else str(value))
+
+        def number(name: str):
+            if name not in keys:
+                return None
+            value = row[name]
+            try:
+                return None if value is None else int(value)
+            except (TypeError, ValueError):
+                return None
+
         return ProxyRow(
-            id=row["id"], protocol=row["protocol"], host=row["host"], port=row["port"],
-            username=row["username"], has_password=bool(row["has_password"]),
-            credential_ref=row["credential_ref"], source=row["source"],
-            created_at=row["created_at"],
-            check_ok=row["check_ok"] if "check_ok" in keys else None,
-            latency_ms=row["latency_ms"] if "latency_ms" in keys else None,
-            ip=row["ip"] if "ip" in keys else "",
-            country=row["country"] if "country" in keys else "",
-            city=row["city"] if "city" in keys else "",
-            isp=row["isp"] if "isp" in keys else "",
-            check_error=row["check_error"] if "check_error" in keys else "",
-            checked_at=row["checked_at"] if "checked_at" in keys else "",
+            id=int(row["id"]),
+            protocol=text("protocol") or "http",
+            host=text("host"),
+            port=number("port") or 0,
+            username=text("username"),
+            has_password=bool(row["has_password"]),
+            credential_ref=text("credential_ref"),
+            source=text("source"),
+            created_at=text("created_at"),
+            check_ok=number("check_ok"),
+            latency_ms=number("latency_ms"),
+            ip=text("ip"),
+            country=text("country"),
+            city=text("city"),
+            isp=text("isp"),
+            check_error=text("check_error"),
+            checked_at=text("checked_at"),
         )
 
     def list_proxies(self, search: str = "", status: str = "all", limit: int = 2000,

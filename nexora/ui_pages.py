@@ -23,7 +23,7 @@ from .health import run_health
 from .logging_utils import get_logger
 from .models import ProxyCheckResult
 from .proxy_checker import BatchProgress, check_batch
-from .proxy_parser import export_lines, parse_any
+from .proxy_parser import ParseReport, export_lines, parse_any
 from .qa_engine import QaResult, QaRunner, host_of, normalize_url
 from .ui_common import cell, colors, fmt_ms, fmt_time, make_table
 from .ui_updates import UpdatePanel
@@ -249,7 +249,7 @@ class ProxyInputDialog(QDialog):
         if not content:
             self.status.setText("Paste at least one proxy.")
             return
-        report = parse_any(content, str(self.protocol.currentData()))
+        report = parse_any(content, str(self.protocol.currentData())) or ParseReport()
         added, duplicates = self.ctx.db.add_proxies(
             report.proxies, source="manual entry", credential_store=self.ctx.credentials)
         self.ctx.db.record_import("manual entry", added, duplicates, len(report.errors))
@@ -295,17 +295,20 @@ class ProxiesPage(QWidget):
         self.enter_btn.clicked.connect(self._enter)
         self.remove_dead_btn = QPushButton("Remove dead")
         self.remove_dead_btn.clicked.connect(self._remove_dead)
-        for btn in (self.test_btn, self.import_btn):
-            header.add_action(btn)
         layout.addWidget(header)
 
-        toolbar = QHBoxLayout()
-        toolbar.setSpacing(8)
-        for btn in (self.enter_btn, self.test_all_btn, self.export_btn,
-                    self.remove_dead_btn, self.delete_btn, self.stop_btn):
-            toolbar.addWidget(btn)
-        toolbar.addStretch(1)
-        layout.addLayout(toolbar)
+        # Responsive action grid: wraps into two rows instead of clipping when
+        # the window is narrow. Every button keeps its original handler.
+        actions = QGridLayout()
+        actions.setHorizontalSpacing(8)
+        actions.setVerticalSpacing(8)
+        action_buttons = [self.import_btn, self.enter_btn, self.test_btn, self.test_all_btn,
+                          self.export_btn, self.remove_dead_btn, self.delete_btn, self.stop_btn]
+        for index, button in enumerate(action_buttons):
+            actions.addWidget(button, index // 4, index % 4)
+        for column in range(4):
+            actions.setColumnStretch(column, 1)
+        layout.addLayout(actions)
 
         filters = QHBoxLayout()
         filters.setSpacing(8)
@@ -352,9 +355,10 @@ class ProxiesPage(QWidget):
     def refresh(self) -> None:
         try:
             rows = self.ctx.db.list_proxies(search=self.search.text().strip(),
-                                            status=self._status_value(), limit=3000)
+                                            status=self._status_value(), limit=3000) or []
         except Exception:
             log.exception("could not load proxies")
+            self._rows = []
             return
         self._rows = rows
         c = colors()
@@ -402,7 +406,7 @@ class ProxiesPage(QWidget):
         except OSError as exc:
             show_toast(self.window(), f"Could not read file: {exc}", "error")
             return
-        report = parse_any(text, "http")
+        report = parse_any(text, "http") or ParseReport()
         added, duplicates = self.ctx.db.add_proxies(
             report.proxies, source=Path(path).name, credential_store=self.ctx.credentials)
         for raw, reason in report.errors[:50]:
@@ -559,6 +563,7 @@ class ProxiesPage(QWidget):
         self.table.item(row, 7).setText(fmt_time(result.checked_at))
 
     def _finished(self, results) -> None:
+        results = results or []
         active = sum(1 for _, result in results if result.ok)
         failed = len(results) - active
         stopped = self.progress.value() < self._total_to_check

@@ -1,35 +1,34 @@
-# Test report — Nexora Studio 1.2.0
+# Test report — Nexora Studio 1.2.1
 
 **Date:** 2026-12-04
 **Command:** `python -m pytest -q`
 
 ## Local Linux environment
 
-- `75 passed, 2 skipped` — the two skips are the Ed25519 signature case
-  (`cryptography` not installed here) and the Qt smoke test (PySide6 has no
-  wheel for this Android/Termux host).
-- `python tools/audit_attributes.py` → `attribute audit: clean`.
-- `python -m compileall nexora main.py` → success.
+- `89 passed, 2 skipped` (skips: Ed25519 on this host, Qt smoke without PySide6).
+- `attribute audit: clean`
+- `python -m compileall nexora main.py tools` — success
+- `pyflakes` — clean
 
-## CI (Windows 10/11 x64, Python 3.12)
+## New regression coverage (v1.2.1)
 
-Runs before packaging and is required by the release job:
+- 10 parametrised authenticated imports: HTTP, HTTPS, SOCKS4, SOCKS5, SOCKS5h,
+  NST gateway, userinfo-first, four-segment and CSV.
+- DB insertion: dedupe by (protocol, host, port, user), password only in keyring,
+  never in the database file or export.
+- Legacy nullable database (pre-NOT NULL schema): NULL `isp`/`city`/`country`/
+  `source`/`username` read as `""`; `len(row.isp)` and full refresh path safe.
+- None/empty/whitespace parser input safety.
+- Qt smoke test constructs all pages and calls `ProxiesPage._set_busy()`.
 
-- static attribute audit
-- full pytest suite **including** `tests/test_ui_smoke.py`
-- PyInstaller build, Inno Setup installer, portable ZIP, SHA-256 checksums
-- release publish only when the build job succeeds
+## CI / Windows
 
-## Regression covered
+Workflow runs audit + full suite (including Qt smoke) on Windows 3.12, then
+builds EXE/installer/portable, writes `SHA256SUMS.txt`, and only publishes if
+the build job succeeds.
 
-`tests/test_ui_smoke.py` constructs `MainWindow` and all six pages, asserts
-`ProxiesPage.enter_btn` / `remove_dead_btn` exist, calls `_set_busy(True/False)`
-(the v1.1.0 crash line), switches every route, refreshes pages, edits and saves
-a workflow, and constructs the proxy entry dialog.
+## Not verified here
 
-## Not verified on this host
-
-- Launching the GUI interactively (no Qt/display on Android).
-- Chromium page execution against a live site.
-- Installer/portable EXE execution and upgrade from v1.1.0 — produced by CI.
-- Code signing (artifacts are unsigned).
+- Interactive GUI launch (no Qt on this host); covered by CI smoke test.
+- Live proxy health check through a real authenticated proxy.
+- Installer execution / upgrade from v1.2.0; produced by CI and unsigned.

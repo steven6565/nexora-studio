@@ -250,9 +250,11 @@ def parse_line(line: str, default_protocol: ProxyProtocol | str = ProxyProtocol.
     raise ValueError("unrecognised proxy format")
 
 
-def parse_text(text: str, default_protocol: ProxyProtocol | str = ProxyProtocol.HTTP) -> ParseReport:
-    """Parse newline separated proxy list text."""
+def parse_text(text: str | None, default_protocol: ProxyProtocol | str = ProxyProtocol.HTTP) -> ParseReport:
+    """Parse newline separated proxy list text. None/empty input yields an empty report."""
     report = ParseReport()
+    if not isinstance(text, str) or not text.strip():
+        return report
     for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith(("#", ";", "//")):
@@ -288,8 +290,12 @@ def _endpoint_from_mapping(item: dict[str, Any], default_protocol: ProxyProtocol
 
 def parse_json(text: str, default_protocol: ProxyProtocol | str = ProxyProtocol.HTTP) -> ParseReport:
     """Parse a JSON array/object containing proxy strings or objects."""
+    if not isinstance(text, str) or not text.strip():
+        return ParseReport()
     default = ProxyProtocol.coerce(default_protocol) if not isinstance(default_protocol, ProxyProtocol) else default_protocol
     data = json.loads(text)
+    if data is None:
+        raise ValueError("JSON root is null")
     if isinstance(data, dict):
         for key in ("proxies", "data", "items", "list"):
             if isinstance(data.get(key), list):
@@ -317,8 +323,10 @@ def parse_json(text: str, default_protocol: ProxyProtocol | str = ProxyProtocol.
     return report
 
 
-def parse_any(text: str, default_protocol: ProxyProtocol | str = ProxyProtocol.HTTP) -> ParseReport:
-    """Auto-detect JSON versus plain text."""
+def parse_any(text: str | None, default_protocol: ProxyProtocol | str = ProxyProtocol.HTTP) -> ParseReport:
+    """Auto-detect JSON versus plain text. Empty/None input is safe."""
+    if not isinstance(text, str) or not text.strip():
+        return ParseReport()
     stripped = text.lstrip()
     if stripped.startswith(("[", "{")):
         try:

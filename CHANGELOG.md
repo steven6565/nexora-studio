@@ -2,6 +2,22 @@
 
 All notable changes are documented here. Versions follow [SemVer](https://semver.org/).
 
+## [1.2.1] — 2026-12-04
+
+### Fixed
+
+- **Proxy Manager crash** `TypeError: object of type 'NoneType' has no len()`.
+  Row text fields are now normalized from SQLite `NULL` to `""` in
+  `Database._to_proxy_row()`, so table refresh never calls `len(None)`.
+- Manual/import paths tolerate `None`, empty and whitespace input
+  (`parse_any`, `parse_text`, `parse_json`).
+- Proxy import/refresh callbacks guard against `None` reports/rows/results.
+- Proxy action buttons moved from a fixed toolbar to a responsive 4×2 grid so
+  they no longer clip on narrow windows.
+- Authenticated proxy regression coverage for HTTP, HTTPS, SOCKS4, SOCKS5 and
+  NST gateway imports (username/password/protocol preserved, dedupe by identity,
+  password stored only in the keyring and absent from the DB/export).
+
 ## [1.2.0] — 2026-12-04
 
 ### Fixed
