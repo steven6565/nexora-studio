@@ -10,70 +10,27 @@ from pathlib import Path
 from PySide6.QtCore import QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-    QFormLayout, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+    QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFileDialog,
+    QFormLayout, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
-    QVBoxLayout, QWidget, QFrame,
+    QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget, QFrame,
 )
 
 from . import paths
 from .config import Settings
 from .context import AppContext
+from .health import run_health
 from .logging_utils import get_logger
 from .models import ProxyCheckResult
 from .proxy_checker import BatchProgress, check_batch
 from .proxy_parser import export_lines, parse_any
 from .qa_engine import QaResult, QaRunner, host_of, normalize_url
-from .ui_theme import palette
+from .ui_common import cell, colors, fmt_ms, fmt_time, make_table
+from .ui_updates import UpdatePanel
 from .ui_widgets import PageHeader, Section, StatCard, show_toast
+from .url_diagnostics import diagnose
 
 log = get_logger("pages")
-
-
-def colors() -> dict[str, str]:
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication.instance()
-    return palette(getattr(app, "_nexora_theme", "dark") if app else "dark")
-
-
-def fmt_ms(ms: int | None) -> str:
-    if ms is None:
-        return "—"
-    return f"{ms} ms" if ms < 1000 else f"{ms / 1000:.1f} s"
-
-
-def fmt_time(iso: str) -> str:
-    if not iso:
-        return "—"
-    text = iso.replace("T", " ")
-    return text[:19]
-
-
-def make_table(headers: list[str]) -> QTableWidget:
-    table = QTableWidget(0, len(headers))
-    table.setHorizontalHeaderLabels(headers)
-    table.verticalHeader().setVisible(False)
-    table.setAlternatingRowColors(False)
-    table.setShowGrid(False)
-    table.setWordWrap(False)
-    table.setSelectionBehavior(QAbstractItemView.SelectRows)
-    table.setSelectionMode(QAbstractItemView.ExtendedSelection)
-    table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-    table.verticalHeader().setDefaultSectionSize(34)
-    header = table.horizontalHeader()
-    header.setStretchLastSection(True)
-    header.setSectionResizeMode(QHeaderView.ResizeToContents)
-    header.setHighlightSections(False)
-    return table
-
-
-def cell(text: object, color: str | None = None) -> QTableWidgetItem:
-    item = QTableWidgetItem(str(text))
-    if color:
-        item.setForeground(QColor(color))
-    return item
 
 
 class DashboardPage(QWidget):
@@ -139,6 +96,20 @@ class DashboardPage(QWidget):
         row.addWidget(recent, 1)
         layout.addLayout(row, 1)
 
+        health = Section("System health",
+                         "Database, network, browser engine and update service in one report.")
+        self.health_label = QLabel("No health check run yet.")
+        self.health_label.setObjectName("Small")
+        self.health_label.setWordWrap(True)
+        health.add(self.health_label)
+        health_row = QHBoxLayout()
+        self.health_btn = QPushButton("Run health check")
+        self.health_btn.clicked.connect(self._run_health)
+        health_row.addWidget(self.health_btn)
+        health_row.addStretch(1)
+        health.body.addLayout(health_row)
+        layout.addWidget(health)
+
         self._timer = QTimer(self)
         self._timer.setInterval(2000)
         self._timer.timeout.connect(self.refresh)
@@ -192,9 +163,102 @@ class DashboardPage(QWidget):
             item.setForeground(QColor(colors()["ok"] if run.ok else colors()["err"]))
             self.recent_list.addItem(item)
 
+    def _run_health(self) -> None:
+        self.health_btn.setEnabled(False)
+        self.health_label.setText("Running health checks…")
+
+        async def work(worker):
+            return await run_health(self.ctx.db, self.ctx.sampler, self.ctx.settings,
+                                    self.ctx.app_started_at)
+
+        self.ctx.tasks.submit(work, on_done=self._health_done, on_error=self._health_failed)
+
+    def _health_done(self, report) -> None:
+        self.health_btn.setEnabled(True)
+        c = colors()
+        dot = {"ok": "●", "warn": "●", "error": "●"}[report.worst]
+        failed = sum(1 for item in report.items if item.level == "error")
+        warned = sum(1 for item in report.items if item.level == "warn")
+        self.health_label.setText(
+            f"{dot} {'Healthy' if report.overall_ok else 'Attention required'} — "
+            f"{len(report.items)} checks, {failed} failed, {warned} warnings, "
+            f"{report.duration_ms} ms")
+        self.health_label.setStyleSheet(
+            f"color: {c['ok'] if report.worst == 'ok' else (c['warn'] if report.worst == 'warn' else c['err'])};")
+        box = QMessageBox(self)
+        box.setWindowTitle("Health report")
+        box.setTextFormat(Qt.PlainText)
+        box.setText(report.text())
+        box.exec()
+
+    def _health_failed(self, message: str) -> None:
+        self.health_btn.setEnabled(True)
+        self.health_label.setText(f"Health check failed: {message}")
+
     @staticmethod
     def _pct(part: int, whole: int) -> str:
         return f"{part / whole * 100:.0f}" if whole else "0"
+
+
+class ProxyInputDialog(QDialog):
+    """Paste one line or a whole list; formats are detected per line."""
+
+    def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.stats: tuple[int, int, int] | None = None
+        self.setWindowTitle("Enter proxies")
+        self.resize(640, 440)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        info = QLabel(
+            "One proxy per line. Accepts host:port, scheme://user:pass@host:port, "
+            "host:port:user:pass, CSV and NST gateway URLs. Duplicates are skipped.")
+        info.setObjectName("Muted")
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Default protocol"))
+        self.protocol = QComboBox()
+        for label, value in (("Auto (HTTP)", "http"), ("HTTP", "http"),
+                             ("HTTPS", "https"), ("SOCKS4", "socks4"), ("SOCKS5", "socks5")):
+            self.protocol.addItem(label, value)
+        row.addWidget(self.protocol)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.text = QPlainTextEdit()
+        self.text.setPlaceholderText("203.0.113.10:8080\nhttp://alice:secret@198.51.100.7:3128")
+        layout.addWidget(self.text, 1)
+        self.status = QLabel("")
+        self.status.setObjectName("Small")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        add = QPushButton("Add proxies")
+        add.setProperty("variant", "primary")
+        add.clicked.connect(self._add)
+        buttons.addWidget(cancel)
+        buttons.addWidget(add)
+        layout.addLayout(buttons)
+
+    def _add(self) -> None:
+        content = self.text.toPlainText().strip()
+        if not content:
+            self.status.setText("Paste at least one proxy.")
+            return
+        report = parse_any(content, str(self.protocol.currentData()))
+        added, duplicates = self.ctx.db.add_proxies(
+            report.proxies, source="manual entry", credential_store=self.ctx.credentials)
+        self.ctx.db.record_import("manual entry", added, duplicates, len(report.errors))
+        self.stats = (added, duplicates, len(report.errors))
+        if added == 0:
+            detail = "\n".join(f"{raw[:50]} — {reason}" for raw, reason in report.errors[:8])
+            self.status.setText(f"No valid proxies found.\n{detail}")
+            return
+        self.accept()
 
 
 class ProxiesPage(QWidget):
@@ -233,7 +297,8 @@ class ProxiesPage(QWidget):
 
         toolbar = QHBoxLayout()
         toolbar.setSpacing(8)
-        for btn in (self.test_all_btn, self.export_btn, self.delete_btn, self.stop_btn):
+        for btn in (self.enter_btn, self.test_all_btn, self.export_btn,
+                    self.remove_dead_btn, self.delete_btn, self.stop_btn):
             toolbar.addWidget(btn)
         toolbar.addStretch(1)
         layout.addLayout(toolbar)
@@ -309,9 +374,11 @@ class ProxiesPage(QWidget):
             self.table.setItem(index, 8, cell(row.source or "—"))
         self.table.setUpdatesEnabled(True)
         counts = self.ctx.db.counts()
+        last = self.ctx.db.last_import()
+        invalid = f" · {last[2]:,} invalid last import" if last else ""
         self.summary.setText(
             f"{len(rows):,} shown · {counts.total:,} imported · {counts.active:,} active · "
-            f"{counts.inactive:,} inactive · {counts.unchecked:,} unchecked")
+            f"{counts.inactive:,} inactive · {counts.unchecked:,} unchecked{invalid}")
 
     def _selected_ids(self) -> list[int]:
         ids: list[int] = []
@@ -379,12 +446,36 @@ class ProxiesPage(QWidget):
         self.refresh()
         show_toast(self.window(), f"Deleted {removed} record(s)", "ok")
 
+    def _enter(self) -> None:
+        dialog = ProxyInputDialog(self.ctx, self)
+        if dialog.exec() == QDialog.Accepted and dialog.stats is not None:
+            added, duplicates, invalid = dialog.stats
+            self.refresh()
+            show_toast(self.window(),
+                       f"Added {added:,} · {duplicates:,} duplicates · {invalid:,} invalid",
+                       "ok" if added else "warn")
+
+    def _remove_dead(self) -> None:
+        dead = self.ctx.db.dead_proxy_ids()
+        if not dead:
+            show_toast(self.window(), "No dead proxies recorded", "info")
+            return
+        if QMessageBox.question(
+            self, "Remove dead proxies",
+            f"Delete {len(dead)} proxies whose latest check failed?",
+        ) != QMessageBox.Yes:
+            return
+        removed = self.ctx.db.delete_proxies(dead)
+        self.refresh()
+        show_toast(self.window(), f"Removed {removed} dead proxies", "ok")
+
     # -------------------------------------------------------------------- test
     def _test_selected(self, *, all_visible: bool) -> None:
         if self._worker is not None:
             show_toast(self.window(), "A check is already running", "warn")
             return
-        rows = self._rows if all_visible else [r for r in self._rows if r.id in set(self._selected_ids())]
+        rows = (self.ctx.db.list_proxies(limit=10000) if all_visible
+                else [r for r in self._rows if r.id in set(self._selected_ids())])
         if not rows:
             show_toast(self.window(), "Select proxies first, or use Test visible", "warn")
             return
@@ -488,7 +579,8 @@ class ProxiesPage(QWidget):
 
     def _set_busy(self, busy: bool) -> None:
         for widget in (self.test_btn, self.test_all_btn, self.import_btn, self.delete_btn,
-                       self.export_btn, self.search, self.status_filter):
+                       self.enter_btn, self.remove_dead_btn, self.export_btn,
+                       self.search, self.status_filter):
             widget.setEnabled(not busy)
         self.stop_btn.setEnabled(busy)
 
@@ -508,6 +600,9 @@ class QaPage(QWidget):
         self.run_btn = QPushButton("Run test")
         self.run_btn.setProperty("variant", "primary")
         self.run_btn.clicked.connect(self._run)
+        self.diagnose_btn = QPushButton("Diagnose URL")
+        self.diagnose_btn.clicked.connect(self._diagnose)
+        header.add_action(self.diagnose_btn)
         header.add_action(self.run_btn)
         layout.addWidget(header)
 
@@ -584,6 +679,58 @@ class QaPage(QWidget):
             show_toast(self.window(), "No screenshot for this run", "warn")
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+    def _diagnose(self) -> None:
+        try:
+            url = normalize_url(self.url.text())
+        except ValueError as exc:
+            show_toast(self.window(), str(exc), "warn")
+            return
+        allowed = [host for host, _ in self.ctx.db.allowed_sites()]
+        host = host_of(url) or ""
+        if host not in allowed:
+            show_toast(self.window(),
+                       f"Approve {host} under Settings → Approved sites first", "warn")
+            return
+        self.diagnose_btn.setEnabled(False)
+        self.diagnose_btn.setText("Diagnosing…")
+
+        async def work(worker):
+            return await diagnose(url, allowed)
+
+        self.ctx.tasks.submit(work, on_done=self._diagnosed, on_error=self._diagnose_failed)
+
+    def _diagnosed(self, result) -> None:
+        self.diagnose_btn.setEnabled(True)
+        self.diagnose_btn.setText("Diagnose URL")
+        lines = [f"URL: {result.url}", f"Result: {result.label}"]
+        if result.final_url:
+            lines.append(f"Final URL: {result.final_url}")
+        if result.status is not None:
+            lines.append(f"HTTP status: {result.status}")
+        lines.append(f"DNS: {'ok' if result.dns_ok else 'failed'} · TLS: {'ok' if result.tls_ok else 'n/a'}")
+        if result.redirects:
+            lines.append("Redirects: " + " → ".join(result.redirects[:6]))
+        lines.append("")
+        lines.append(result.message)
+        if result.detail:
+            lines.append("")
+            lines.append(result.detail)
+        box = QMessageBox(self)
+        box.setWindowTitle("URL diagnosis")
+        box.setTextFormat(Qt.PlainText)
+        box.setText("\n".join(lines))
+        if result.blocked:
+            box.setIcon(QMessageBox.Warning)
+            self.ctx.db.finish_qa_run(
+                self.ctx.db.start_qa_run(result.url, kind="diagnosis"), status="blocked",
+                ok=False, error=result.message)
+        box.exec()
+
+    def _diagnose_failed(self, message: str) -> None:
+        self.diagnose_btn.setEnabled(True)
+        self.diagnose_btn.setText("Diagnose URL")
+        show_toast(self.window(), f"Diagnosis failed: {message}", "error")
 
     def _run(self) -> None:
         if self._worker is not None:
@@ -823,6 +970,12 @@ class SettingsPage(QScrollArea):
         sites.body.addWidget(remove_btn, 0, Qt.AlignLeft)
         layout.addWidget(sites)
 
+        updates = Section("Application updates",
+                          "Checks GitHub releases, verifies the download and installs on Windows.")
+        self.updates = UpdatePanel(self.ctx)
+        updates.add(self.updates)
+        layout.addWidget(updates)
+
         data = Section("Data", f"Database, logs and screenshots live in {paths.app_data_dir()}")
         open_btn = QPushButton("Open data folder")
         open_btn.clicked.connect(
@@ -903,6 +1056,11 @@ class SettingsPage(QScrollArea):
             qa_headless=self.headless.isChecked(),
             qa_max_parallel=self.parallel.value(),
             reduce_motion=self.reduce_motion.isChecked(),
+            update_channel=self.ctx.settings.update_channel,
+            auto_check_updates=self.ctx.settings.auto_check_updates,
+            update_repo=self.ctx.settings.update_repo,
+            update_public_key=self.ctx.settings.update_public_key,
+            workflow_preview=self.ctx.settings.workflow_preview,
         ).sanitized()
         self.ctx.settings_manager.save(s)
         self.check_url.setText(s.check_url)

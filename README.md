@@ -43,6 +43,18 @@ quality, and runs Playwright browser checks against sites you explicitly approve
 - Saved run history with screenshot access
 - Session cleanup in `finally` blocks so browser processes do not leak
 
+### Workflows & sessions
+- Allow-listed workflow builder: open, wait, assert-selector, assert-text, screenshot, extract
+- Start/pause/resume/stop/stop-all, concurrency cap, live preview, per-run progress
+
+### Updates
+- GitHub release check on startup, stable/pre-release channels, download progress
+- SHA-256 integrity, optional Ed25519 signature, pre-update backup, install/restart (Windows)
+
+### Health & diagnostics
+- URL diagnostics (DNS/TLS/timeout/redirect/403/Cloudflare), approved-domain revalidation
+- Run health check: CPU, RAM, network, browser, database, disk, uptime, tests, updates
+
 ### Application
 - Dark and light themes, animated page transitions, custom vector logo
 - SQLite (WAL) local storage, no account and no cloud service
@@ -117,8 +129,8 @@ with Chromium bundled, creates the portable ZIP, compiles the installer, and
 attaches all artifacts to a GitHub release when the ref is a version tag.
 
 ```bat
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.1.0
+git push origin v1.1.0
 ```
 
 Release artifacts: `NexoraStudio-Setup.exe`, `NexoraStudio-Portable.zip`,
@@ -212,7 +224,7 @@ nexora/
   ui_*.py                   theme, widgets, pages, main window
   worker.py                 asyncio ↔ Qt thread bridge
 packaging/                  PyInstaller spec, Inno Setup, icon generator
-tests/                      53 pytest cases
+tests/                      75 pytest cases
 ```
 
 ---
@@ -228,7 +240,7 @@ de-duplication, SQLite lifecycle and status aggregation, credential redaction
 and keyring fallback, settings clamping, QA host authorisation, blocked-host
 handling, and network failure/progress/stop paths of the checker.
 
-Current status of this source snapshot: the 53 core tests were executed and pass
+Current status of this source snapshot: the 75 core tests were executed and pass
 on Linux. The Qt interface and the Windows packaging path must be built and
 smoke-tested on a Windows 10/11 machine; `build.bat` and the CI workflow both run
 the suite before packaging and fail the build if anything regresses.
@@ -261,7 +273,7 @@ re-import the list or install the Windows credential backend.
 ```bat
 git init
 git add .
-git commit -m "Nexora Studio 1.0.0"
+git commit -m "Nexora Studio 1.1.0"
 git branch -M main
 git remote add origin https://github.com/<your-account>/nexora-studio.git
 git push -u origin main

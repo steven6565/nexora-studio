@@ -4,3 +4,4 @@ aiohttp-socks>=0.8,<1
 playwright>=1.40,<2
 psutil>=5.9,<8
 keyring>=24,<27
+cryptography>=42,<47

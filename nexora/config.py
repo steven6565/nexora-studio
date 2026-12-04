@@ -25,6 +25,11 @@ class Settings:
     qa_max_parallel: int = 2
     reduce_motion: bool = False
     open_logs_folder: str = ""
+    update_channel: str = "stable"       # "stable" | "prerelease"
+    auto_check_updates: bool = True
+    update_repo: str = "steven6565/nexora-studio"
+    update_public_key: str = ""          # optional Ed25519 public key (hex)
+    workflow_preview: bool = True
 
     def sanitized(self) -> "Settings":
         self.theme = self.theme if self.theme in {"dark", "light", "system"} else "dark"
@@ -37,7 +42,14 @@ class Settings:
         self.qa_max_parallel = _clamp_int(self.qa_max_parallel, 1, 4, 2)
         if not str(self.check_url).startswith(("http://", "https://")):
             self.check_url = "https://api.ipify.org?format=json"
+        self.update_channel = self.update_channel if self.update_channel in {"stable", "prerelease"} else "stable"
+        self.update_repo = str(self.update_repo or "steven6565/nexora-studio").strip().strip("/")
+        if self.update_repo.count("/") != 1 or " " in self.update_repo:
+            self.update_repo = "steven6565/nexora-studio"
+        key = "".join(ch for ch in str(self.update_public_key or "") if ch in "0123456789abcdefABCDEF")
+        self.update_public_key = key if len(key) == 64 else ""
         return self
+
 
 
 def _clamp_int(value: object, low: int, high: int, fallback: int) -> int:

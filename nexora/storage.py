@@ -59,9 +59,29 @@ CREATE TABLE IF NOT EXISTS qa_runs (
     console_errors  INTEGER NOT NULL DEFAULT 0,
     duration_ms     INTEGER,
     screenshot_path TEXT    NOT NULL DEFAULT '',
-    error           TEXT    NOT NULL DEFAULT ''
+    error           TEXT    NOT NULL DEFAULT '',
+    kind            TEXT    NOT NULL DEFAULT 'check',
+    workflow_name   TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_qa_started ON qa_runs(started_at);
+
+CREATE TABLE IF NOT EXISTS workflows (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL,
+    description TEXT    NOT NULL DEFAULT '',
+    steps       TEXT    NOT NULL DEFAULT '[]',
+    created_at  TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS import_stats (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    source     TEXT    NOT NULL DEFAULT '',
+    added      INTEGER NOT NULL DEFAULT 0,
+    duplicates INTEGER NOT NULL DEFAULT 0,
+    invalid    INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT    NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS allowed_sites (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -125,6 +145,8 @@ class QaRunRow:
     duration_ms: int | None
     screenshot_path: str
     error: str
+    kind: str
+    workflow_name: str
 
 
 @dataclass
@@ -139,6 +161,15 @@ class Counts:
         return self.active + self.inactive
 
 
+@dataclass
+class WorkflowRow:
+    id: int
+    name: str
+    description: str
+    steps_json: str
+    updated_at: str
+
+
 class Database:
     def __init__(self, path: Path | str) -> None:
         self.path = str(path)
@@ -149,8 +180,22 @@ class Database:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(_SCHEMA)
+            self._ensure_columns()
             self._conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
             self._conn.commit()
+
+    def _ensure_columns(self) -> None:
+        """Migrate databases created by 1.0 (additive only)."""
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(qa_runs)")}
+        if "kind" not in columns:
+            self._conn.execute("ALTER TABLE qa_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'check'")
+        if "workflow_name" not in columns:
+            self._conn.execute("ALTER TABLE qa_runs ADD COLUMN workflow_name TEXT NOT NULL DEFAULT ''")
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS update_backups ("
+            "id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, version TEXT NOT NULL,"
+            " created_at TEXT NOT NULL)"
+        )
 
     # ------------------------------------------------------------------ proxies
     def add_proxies(self, endpoints: Iterable[ProxyEndpoint], source: str = "",
@@ -254,6 +299,16 @@ class Database:
             self._conn.commit()
         return cur.rowcount
 
+    def dead_proxy_ids(self) -> list[int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT p.id FROM proxies p JOIN ("
+                "  SELECT proxy_id, ok FROM proxy_checks WHERE id IN"
+                "  (SELECT MAX(id) FROM proxy_checks GROUP BY proxy_id)"
+                ") l ON l.proxy_id = p.id WHERE l.ok = 0"
+            ).fetchall()
+        return [int(r[0]) for r in rows]
+
     def record_check(self, proxy_id: int, result: ProxyCheckResult) -> None:
         geo = result.geo
         with self._lock:
@@ -293,11 +348,11 @@ class Database:
         return round(float(row[0]), 1) if row and row[0] is not None else None
 
     # ------------------------------------------------------------------ QA runs
-    def start_qa_run(self, url: str) -> int:
+    def start_qa_run(self, url: str, kind: str = "check", workflow_name: str = "") -> int:
         with self._lock:
             cur = self._conn.execute(
-                "INSERT INTO qa_runs(url, started_at, status) VALUES(?,?,?)",
-                (url, utc_now(), "running"),
+                "INSERT INTO qa_runs(url, started_at, status, kind, workflow_name) VALUES(?,?,?,?,?)",
+                (url, utc_now(), "running", kind, workflow_name),
             )
             self._conn.commit()
             return int(cur.lastrowid)
@@ -315,11 +370,16 @@ class Database:
             )
             self._conn.commit()
 
-    def list_qa_runs(self, limit: int = 200) -> list[QaRunRow]:
+    def list_qa_runs(self, limit: int = 200, kind: str | None = None) -> list[QaRunRow]:
         with self._lock:
-            rows = self._conn.execute(
-                "SELECT * FROM qa_runs ORDER BY id DESC LIMIT ?", (limit,)
-            ).fetchall()
+            if kind:
+                rows = self._conn.execute(
+                    "SELECT * FROM qa_runs WHERE kind=? ORDER BY id DESC LIMIT ?", (kind, limit)
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM qa_runs ORDER BY id DESC LIMIT ?", (limit,)
+                ).fetchall()
         return [
             QaRunRow(
                 id=r["id"], url=r["url"], started_at=r["started_at"],
@@ -327,6 +387,8 @@ class Database:
                 title=r["title"], http_status=r["http_status"],
                 console_errors=r["console_errors"], duration_ms=r["duration_ms"],
                 screenshot_path=r["screenshot_path"], error=r["error"],
+                kind=r["kind"] if "kind" in r.keys() else "check",
+                workflow_name=r["workflow_name"] if "workflow_name" in r.keys() else "",
             )
             for r in rows
         ]
@@ -351,6 +413,74 @@ class Database:
             )
             self._conn.commit()
             return cur.rowcount
+
+    # ------------------------------------------------------------ import stats
+    def record_import(self, source: str, added: int, duplicates: int, invalid: int) -> None:
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO import_stats(source, added, duplicates, invalid, created_at)"
+                " VALUES(?,?,?,?,?)",
+                (source, int(added), int(duplicates), int(invalid), utc_now()),
+            )
+            self._conn.commit()
+
+    def last_import(self) -> tuple[int, int, int] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT added, duplicates, invalid FROM import_stats ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+        return (int(row[0]), int(row[1]), int(row[2])) if row else None
+
+    def total_invalid_imports(self) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT COALESCE(SUM(invalid),0) FROM import_stats").fetchone()
+        return int(row[0] or 0)
+
+    # -------------------------------------------------------------- workflows
+    def save_workflow(self, name: str, steps_json: str, description: str = "",
+                      workflow_id: int | None = None) -> int:
+        now = utc_now()
+        with self._lock:
+            if workflow_id:
+                self._conn.execute(
+                    "UPDATE workflows SET name=?, description=?, steps=?, updated_at=? WHERE id=?",
+                    (name.strip(), description.strip(), steps_json, now, int(workflow_id)),
+                )
+                self._conn.commit()
+                return int(workflow_id)
+            cur = self._conn.execute(
+                "INSERT INTO workflows(name, description, steps, created_at, updated_at)"
+                " VALUES(?,?,?,?,?)",
+                (name.strip(), description.strip(), steps_json, now, now),
+            )
+            self._conn.commit()
+            return int(cur.lastrowid)
+
+    def list_workflows(self) -> list["WorkflowRow"]:
+        with self._lock:
+            rows = self._conn.execute("SELECT * FROM workflows ORDER BY id DESC").fetchall()
+        return [WorkflowRow(id=r["id"], name=r["name"], description=r["description"],
+                            steps_json=r["steps"], updated_at=r["updated_at"]) for r in rows]
+
+    def delete_workflow(self, workflow_id: int) -> int:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM workflows WHERE id=?", (int(workflow_id),))
+            self._conn.commit()
+        return cur.rowcount
+
+    # ---------------------------------------------------------------- health
+    def healthcheck(self) -> tuple[bool, str]:
+        try:
+            with self._lock:
+                quick = self._conn.execute("PRAGMA quick_check").fetchone()[0]
+                proxies = self._conn.execute("SELECT COUNT(*) FROM proxies").fetchone()[0]
+                runs = self._conn.execute("SELECT COUNT(*) FROM qa_runs").fetchone()[0]
+                flows = self._conn.execute("SELECT COUNT(*) FROM workflows").fetchone()[0]
+            ok = str(quick).lower() == "ok"
+            return ok, (f"quick_check={quick}; {proxies:,} proxies, {runs:,} runs, "
+                        f"{flows:,} workflows at {self.path}")
+        except Exception as exc:  # noqa: BLE001
+            return False, f"{type(exc).__name__}: {exc}"
 
     # -------------------------------------------------------------- allow-list
     def add_allowed_site(self, host: str, label: str = "") -> None:

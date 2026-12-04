@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 from .config import Settings, SettingsManager
 from .security import CredentialStore
+from .sessions import SessionManager
 from .storage import Database
 from .system_stats import SystemSampler
 from .worker import TaskManager
@@ -18,6 +20,8 @@ class AppContext:
     credentials: CredentialStore
     sampler: SystemSampler
     tasks: TaskManager
+    sessions: SessionManager = field(default_factory=SessionManager)
+    app_started_at: float = field(default_factory=time.monotonic)
 
     @property
     def settings(self) -> Settings:

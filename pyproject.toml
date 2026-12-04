@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nexora-studio"
-version = "1.0.0"
+version = "1.1.0"
 description = "Desktop proxy diagnostics and website QA workbench"
 requires-python = ">=3.10"
 dependencies = [
@@ -14,6 +14,7 @@ dependencies = [
     "playwright>=1.40,<2",
     "psutil>=5.9,<8",
     "keyring>=24,<27",
+    "cryptography>=42,<47",
 ]
 
 [project.optional-dependencies]

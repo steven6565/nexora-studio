@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSettings, Qt
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QSettings, QTimer, Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QStatusBar
 from . import paths
 from .context import AppContext
 from .ui_pages import DashboardPage, LogsPage, ProxiesPage, QaPage, SettingsPage
+from .ui_workflows import WorkflowsPage
 from .ui_theme import apply_theme
 from .ui_widgets import LogoWidget, NavButton, logo_pixmap, show_toast
 from .version import APP_NAME, __version__
@@ -66,17 +67,19 @@ class MainWindow(QMainWindow):
         self.pages = [
             DashboardPage(ctx),
             ProxiesPage(ctx),
+            WorkflowsPage(ctx),
             QaPage(ctx),
             LogsPage(ctx),
             SettingsPage(ctx),
         ]
-        self.page_names = ["Dashboard", "Proxy Manager", "QA Runs", "Activity Logs", "Settings"]
+        self.page_names = ["Dashboard", "Proxy Manager", "Workflows", "QA Runs",
+                           "Activity Logs", "Settings"]
         for page in self.pages:
             self.stack.addWidget(page)
 
         self._nav_group = QButtonGroup(self)
         self._nav_group.setExclusive(True)
-        glyphs = ["◉", "⇄", "✓", "≡", "⚙"]
+        glyphs = ["◉", "⇄", "⧉", "✓", "≡", "⚙"]
         self.nav_buttons: list[NavButton] = []
         for index, (glyph, label) in enumerate(zip(glyphs, self.page_names)):
             button = NavButton(glyph, label)
@@ -128,14 +131,21 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Ready · database {paths.database_path().name} · data folder {paths.app_data_dir()}")
 
-        settings_page = self.pages[4]
+        settings_page = self.pages[-1]
         settings_page.theme_changed.connect(self._apply_theme_name)
         self.nav_buttons[0].setChecked(True)
         self.switch_page(0, animate=False)
+        QTimer.singleShot(3000, self._startup_update_check)
 
         geometry = self._settings.value("window/geometry")
         if geometry is not None:
             self.restoreGeometry(geometry)
+
+    def _startup_update_check(self) -> None:
+        page = self.pages[-1]
+        panel = getattr(page, "updates", None)
+        if panel is not None and self.ctx.settings.auto_check_updates:
+            panel.check(silent=True)
 
     # ------------------------------------------------------------------ pages
     def switch_page(self, index: int, animate: bool = True) -> None:
