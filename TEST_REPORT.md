@@ -1,30 +1,35 @@
-# Test report — Nexora Studio 1.1.0
+# Test report — Nexora Studio 1.2.0
 
 **Date:** 2026-12-04
 **Command:** `python -m pytest -q`
-**Result:** `75 passed, 1 skipped` on this Linux environment (the Ed25519 case is
-skipped because `cryptography` is not installed here; it runs on Windows CI).
 
-## Verified locally
+## Local Linux environment
 
-- Proxy parsing (all formats, CSV, JSON, NST, validation, de-duplication, export redaction)
-- Concurrent checker: failure, progress, stop, SOCKS
-- SQLite: CRUD, status aggregation, cascade, QA runs, crash recovery, allow-list,
-  1.0 → 1.1 migration, workflows, import stats, dead-proxy cleanup
-- Credential redaction, keyring fallback
-- Updater: version ordering, channel selection, SHA-256, real HTTP download +
-  digest mismatch rejection, SQLite backup, Ed25519
-- Workflow validation, template, JSON round-trip
-- URL diagnostics against a live local server: 200, 403, Cloudflare challenge,
-  429, 500, redirect, redirect-loop, redirect-to-unapproved, timeout, invalid URL
-- Session manager lifecycle
-- Settings clamping, persistence, update-field preservation
+- `75 passed, 2 skipped` — the two skips are the Ed25519 signature case
+  (`cryptography` not installed here) and the Qt smoke test (PySide6 has no
+  wheel for this Android/Termux host).
+- `python tools/audit_attributes.py` → `attribute audit: clean`.
+- `python -m compileall nexora main.py` → success.
 
-## Not verified in this environment
+## CI (Windows 10/11 x64, Python 3.12)
 
-- PySide6 GUI (no Qt wheels on Android); Windows 3.12 Qt + packaging covered by CI
-- Playwright Chromium execution
-- PyInstaller / Inno Setup output; Windows code signing
+Runs before packaging and is required by the release job:
 
-CI (`.github/workflows/build-windows.yml`) runs the suite on Windows 3.12 first
-and fails the build on regression, then builds the EXE, installer and pre-release.
+- static attribute audit
+- full pytest suite **including** `tests/test_ui_smoke.py`
+- PyInstaller build, Inno Setup installer, portable ZIP, SHA-256 checksums
+- release publish only when the build job succeeds
+
+## Regression covered
+
+`tests/test_ui_smoke.py` constructs `MainWindow` and all six pages, asserts
+`ProxiesPage.enter_btn` / `remove_dead_btn` exist, calls `_set_busy(True/False)`
+(the v1.1.0 crash line), switches every route, refreshes pages, edits and saves
+a workflow, and constructs the proxy entry dialog.
+
+## Not verified on this host
+
+- Launching the GUI interactively (no Qt/display on Android).
+- Chromium page execution against a live site.
+- Installer/portable EXE execution and upgrade from v1.1.0 — produced by CI.
+- Code signing (artifacts are unsigned).

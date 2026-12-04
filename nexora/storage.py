@@ -514,4 +514,7 @@ class Database:
 
     def close(self) -> None:
         with self._lock:
+            if self._conn is None:
+                return
             self._conn.close()
+            self._conn = None

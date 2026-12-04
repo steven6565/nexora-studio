@@ -289,8 +289,12 @@ class ProxiesPage(QWidget):
         self.test_btn = QPushButton("Test selected")
         self.test_btn.setProperty("variant", "primary")
         self.test_btn.clicked.connect(lambda: self._test_selected(all_visible=False))
-        self.test_all_btn = QPushButton("Test visible")
+        self.test_all_btn = QPushButton("Test all")
         self.test_all_btn.clicked.connect(lambda: self._test_selected(all_visible=True))
+        self.enter_btn = QPushButton("Enter proxies")
+        self.enter_btn.clicked.connect(self._enter)
+        self.remove_dead_btn = QPushButton("Remove dead")
+        self.remove_dead_btn.clicked.connect(self._remove_dead)
         for btn in (self.test_btn, self.import_btn):
             header.add_action(btn)
         layout.addWidget(header)

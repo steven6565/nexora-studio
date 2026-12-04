@@ -251,6 +251,8 @@ class UpdatePanel(QWidget):
             self.status.setText(f"Installer could not start: {exc}")
             show_toast(self.window(), f"Install failed: {exc}", "error")
             return
+        self.ctx.tasks.stop_all()
+        self.ctx.db.close()
         QApplication.instance().quit()
 
     def _restart(self) -> None:
@@ -260,6 +262,8 @@ class UpdatePanel(QWidget):
             subprocess.Popen([sys.executable])
         else:
             subprocess.Popen([sys.executable, str(Path(__file__).resolve().parent.parent / "main.py")])
+        self.ctx.tasks.stop_all()
+        self.ctx.db.close()
         QApplication.instance().quit()
 
     def _open_page(self) -> None:

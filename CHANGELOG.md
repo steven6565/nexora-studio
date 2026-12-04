@@ -2,6 +2,33 @@
 
 All notable changes are documented here. Versions follow [SemVer](https://semver.org/).
 
+## [1.2.0] — 2026-12-04
+
+### Fixed
+
+- **Startup crash** `AttributeError: 'ProxiesPage' object has no attribute 'enter_btn'`.
+  The “Enter proxies” and “Remove dead” buttons were referenced by the toolbar and
+  `_set_busy()` before being created. Both are now instantiated with working
+  handlers (bulk/single paste import and dead-proxy cleanup).
+- Idempotent database shutdown; updater stops workers and closes the database
+  before install/restart.
+- Update panel no longer discards channel/auto-check settings on Save.
+- URL diagnostics no longer treats an empty allow-list as “allow everything”.
+- Hostname validation rejects whitespace/invalid hosts before network calls.
+- `packaging/installer.iss` version was stale at 1.0.0; now generated as 1.2.0.
+
+### Added
+
+- Qt smoke tests that construct the main window and every page, call
+  `ProxiesPage._set_busy()` (the crash path), exercise navigation and the
+  workflow editor. Skipped only where PySide6 is unavailable.
+- `tools/audit_attributes.py` static audit for widget attributes read but never
+  assigned; runs in CI and `build.bat`.
+- `update.bat` and `python main.py --check-updates` for channel-aware update checks.
+- `SHA256SUMS.txt` generated for every Windows artifact and attached to releases.
+- CI now runs the attribute audit and Qt smoke tests before packaging, and the
+  release job only runs after a successful Windows build.
+
 ## [1.1.0] — 2026-12-04
 
 ### Added

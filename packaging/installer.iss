@@ -2,7 +2,7 @@
 ; Build with: iscc packaging\installer.iss  (run build.bat first)
 
 #define AppName "Nexora Studio"
-#define AppVersion "1.0.0"
+#define AppVersion "1.2.0"
 #define AppPublisher "Nexora"
 #define AppExe "NexoraStudio.exe"
 

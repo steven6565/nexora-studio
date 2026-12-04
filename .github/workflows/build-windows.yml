@@ -34,7 +34,12 @@ jobs:
       - name: Install Chromium
         run: python -m playwright install chromium
 
-      - name: Run test suite
+      - name: Static attribute audit
+        run: python tools/audit_attributes.py
+
+      - name: Run test suite (Qt smoke tests included)
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
 
       - name: Render icon
@@ -62,6 +67,22 @@ jobs:
         shell: pwsh
         run: git archive --format=zip --output=dist/nexora-studio-source.zip HEAD
 
+      - name: Generate SHA-256 checksums
+        shell: pwsh
+        run: |
+          $files = @(
+            'dist/NexoraStudio-Setup.exe',
+            'dist/NexoraStudio-Portable.zip',
+            'dist/nexora-studio-source.zip',
+            'dist/NexoraStudio/NexoraStudio.exe'
+          )
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash $f -Algorithm SHA256).Hash.ToLower()
+            $n = Split-Path $f -Leaf
+            "$h  $n"
+          }
+          $lines | Set-Content -Encoding ascii dist/SHA256SUMS.txt
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -71,6 +92,7 @@ jobs:
             dist/NexoraStudio-Setup.exe
             dist/NexoraStudio-Portable.zip
             dist/nexora-studio-source.zip
+            dist/SHA256SUMS.txt
             dist/NexoraStudio/NexoraStudio.exe
 
   release:
@@ -88,11 +110,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          prerelease: true
+          prerelease: false
           files: |
             artifacts/NexoraStudio-Setup.exe
             artifacts/NexoraStudio-Portable.zip
             artifacts/nexora-studio-source.zip
+            artifacts/SHA256SUMS.txt
             artifacts/NexoraStudio/NexoraStudio.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
